@@ -4,8 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { createSourceWithDependencies } from "../dist/esm/browser.js";
-import { createSource } from "../dist/esm/index.js";
+import { createSource, createSourceWithDependencies } from "../dist/esm/index.js";
 import { metadata } from "../dist/esm/metadata.js";
 import { browserFixture } from "./browser-fixture.js";
 
@@ -134,6 +133,7 @@ test("exports historical catalog metadata and both runtime module formats", () =
   const require = createRequire(import.meta.url);
   assert.equal(typeof createSource, "function");
   assert.equal(typeof require("../dist/cjs/index.js").createSource, "function");
+  assert.equal(typeof require("../dist/cjs/index.js").createSourceWithDependencies, "function");
   assert.deepEqual(require("../dist/cjs/metadata.js").metadata, metadata);
   assert.equal(metadata.id, "mladost-bg");
   assert.equal(metadata.name, 'Столична община, Район "Младост"');

@@ -24,6 +24,8 @@ try {
 
 Both ESM and CommonJS are supported. The separate metadata entrypoint loads catalog information without browser collection dependencies.
 
+For a private proxy, import `createSourceWithDependencies` from the same package. Pass `{ launchBrowser, delay }`. The source calls `launchBrowser()` once and uses that browser for both the listing and the articles. It calls `delay()` after each request attempt. Supply a two-second delay to preserve the default pacing.
+
 ## Collection and compatibility
 
 Discovery reads the current [repair listing](https://mladost.bg/gradska-i-okolna-sreda/planovi-remonti). It keeps article links containing `/planovi-remonti/` in DOM order and preserves their literal resolved URLs, including query strings and percent encoding. There is no pagination cursor or discovery payload.
