@@ -1,5 +1,7 @@
 import { test, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { MAX_DISCOVERY_PAYLOAD_BYTES, serializeDiscoveryPayload, type JsonValue } from "@oboapp/source-sdk";
@@ -9,23 +11,25 @@ import { metadata } from "../dist/esm/metadata.js";
 import { parseIncidents } from "../dist/esm/parser.js";
 
 const originalFetch = globalThis.fetch;
-const originalTimezone = process.env.TZ;
-process.env.TZ = "UTC";
 const listing = readFileSync(new URL("./fixtures/legacy-listing.html", import.meta.url), "utf8");
-const expected: unknown = JSON.parse(readFileSync(new URL("./fixtures/legacy-content.json", import.meta.url), "utf8"));
+const expected: unknown = JSON.parse(readFileSync(new URL("./fixtures/expected-content.json", import.meta.url), "utf8"));
 const identifier = "https://toplo.bg/incidents/item-1";
 const point = { type: "Feature", geometry: { type: "Point", coordinates: [23.32, 42.7] }, properties: {} };
+
+test("preserves the provider type without dropping older or unfamiliar incidents", () => {
+  const withoutType = listing.replace('"Type":1,', "");
+  for (const type of [0, 1, 9, undefined]) {
+    const html = type === undefined ? withoutType : listing.replace('"Type":1', `"Type":${type}`);
+    const [incident] = parseIncidents(html);
+    assert.ok(incident);
+    assert.equal(incident.identifier, identifier);
+    assert.equal(incident.type, type);
+  }
+});
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
   mock.restoreAll();
-});
-process.once("exit", () => {
-  if (originalTimezone === undefined) {
-    delete process.env.TZ;
-  } else {
-    process.env.TZ = originalTimezone;
-  }
 });
 
 function listingFetch(html = listing) {
@@ -36,7 +40,73 @@ function withGeometry(value: JsonValue): string {
   return listing.replace(/var geoJsonString = '.+?'/, `var geoJsonString = '${JSON.stringify(value)}'`);
 }
 
-test("matches the frozen pre-refactor listing and content contract without fetching synthetic URLs", async () => {
+test("normalizes provider address line endings in plain text and Markdown", async () => {
+  const addresses = 'ул. „Драговица“ №21\r\nул. „Букановци“ №1\rул. „Черковна“ №2';
+  const html = listing.replace('"ул. Тест"', JSON.stringify(addresses));
+  const source = createToploSource({ fetch: listingFetch(html) });
+  const [item] = (await source.discoverItems()).items;
+  const content = await source.fetchItem(item!);
+  assert.doesNotMatch(content.message, /\r/);
+  assert.doesNotMatch(content.markdownText!, /\r/);
+  assert.ok(content.message.includes(addresses.replaceAll(/\r\n?/g, "\n")));
+  assert.ok(content.markdownText?.includes(addresses.replaceAll(/\r\n?/g, "  \n")));
+  await source.close?.();
+});
+
+test("leads short previews with the disruption and leaves out an unavailable restoration time", async () => {
+  for (const [type, label] of [[0, "Авария"], [1, "Ремонт"]] as const) {
+    const html = listing.replace('"Type":1', `"Type":${type}`).replace('"Name":"Ремонт"', '"Name":"Оборище"');
+    const source = createToploSource({ fetch: listingFetch(html) });
+    const [item] = (await source.discoverItems()).items;
+    const content = await source.fetchItem(item!);
+    assert.equal(content.title, `${label} в Оборище`);
+    assert.ok(content.message.startsWith(`${label} в Оборище.\n\nНачало: `));
+    assert.ok(content.markdownText?.startsWith(`**${label} в Оборище**\n\n**Начало:** `));
+    assert.doesNotMatch(content.message, /възстановяване/);
+    assert.doesNotMatch(content.markdownText!, /възстановяване/);
+    await source.close?.();
+  }
+});
+
+test("uses the type alone when the provider omits the area and addresses", async () => {
+  const html = listing.replace('"Name":"Ремонт"', '"Name":""').replace('"ул. Тест"', '""');
+  const source = createToploSource({ fetch: listingFetch(html) });
+  const [item] = (await source.discoverItems()).items;
+  const content = await source.fetchItem(item!);
+  assert.equal(content.title, "Ремонт");
+  assert.equal(content.message, "Ремонт.\n\nНачало: 4 октомври 2026 г., 08:00");
+  assert.equal(content.markdownText, "**Ремонт**\n\n**Начало:** 4 октомври 2026 г., 08:00");
+  await source.close?.();
+});
+
+test("uses a neutral heading for unfamiliar or missing types with and without an area", async () => {
+  for (const type of [9, "other", null]) {
+    for (const area of ["Оборище", " "]) {
+      const typeField = type === null ? "" : `"Type":${JSON.stringify(type)},`;
+      const html = listing
+        .replace('"Type":1,', typeField)
+        .replace('"Name":"Ремонт"', `"Name":${JSON.stringify(area)}`);
+      const source = createToploSource({ fetch: listingFetch(html) });
+      const [item] = (await source.discoverItems()).items;
+      const content = await source.fetchItem(item!);
+      assert.equal(content.title, area.trim() ? "Прекъсване в Оборище" : "Прекъсване");
+      assert.ok(content.message.startsWith(`${content.title}.\n\n`));
+      assert.ok(content.markdownText?.startsWith(`**${content.title}**\n\n`));
+      await source.close?.();
+    }
+  }
+});
+
+test("displays the provider's winter and summer clocks independently of the host timezone", () => {
+  const fixture = fileURLToPath(new URL("./fixtures/provider-clock.mjs", import.meta.url));
+  for (const zone of ["UTC", "Europe/Sofia"]) {
+    execFileSync(process.execPath, [fixture], {
+      env: { ...process.env, TZ: zone },
+    });
+  }
+});
+
+test("formats the frozen pre-refactor listing without fetching synthetic URLs", async () => {
   const fetch = listingFetch();
   const source = createToploSource({ fetch });
   const page = await source.discoverItems();
@@ -87,14 +157,22 @@ test("keeps large listing content outside the bounded discovery payload", async 
   await source.close?.();
 });
 
-test("preserves legacy restoration text and timespan fallback rules", async () => {
+test("puts restoration in the preview and preserves timespan fallback rules", async () => {
   const untilDate = "2026-10-05T09:30:00.000Z";
   for (const value of [untilDate, "invalid", "2024-01-01T00:00:00.000Z"]) {
     const source = createToploSource({ fetch: listingFetch(listing.replace('"UntilDate":null', `"UntilDate":"${value}"`)) });
     const item = (await source.discoverItems()).items[0]!;
     const content = await source.fetchItem(item);
     assert.equal(content.timespanEnd, value === untilDate ? untilDate : "2026-10-04T08:00:00.000Z");
-    assert.equal(content.message, `${(expected as { message: string }).message}\n\nОчаквано възстановяване на ${new Date(value).toLocaleString("bg-BG", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}`);
+    if (value === untilDate) {
+      assert.ok(content.message.slice(0, 100).includes("Очаквано възстановяване на 5 октомври 2026 г., 09:30."));
+      assert.ok(content.markdownText?.includes(
+        "**Начало:** 4 октомври 2026 г., 08:00  \n**Очаквано възстановяване:** 5 октомври 2026 г., 09:30",
+      ));
+    } else {
+      assert.doesNotMatch(content.message, /възстановяване|Invalid Date/);
+      assert.doesNotMatch(content.markdownText!, /възстановяване|Invalid Date/);
+    }
     await source.close?.();
   }
   for (const value of ["invalid", "2024-01-01T00:00:00.000Z"]) {
@@ -106,6 +184,7 @@ test("preserves legacy restoration text and timespan fallback rules", async () =
     assert.ok(Date.parse(content.timespanStart!) >= before);
     assert.ok(Date.parse(content.timespanStart!) <= Date.now());
     assert.equal(content.timespanEnd, content.timespanStart);
+    assert.doesNotMatch(content.message, /Начало:|Invalid Date/);
     await source.close?.();
   }
 });
