@@ -94,7 +94,12 @@ async function extractDetails(page: Page) {
   };
 }
 
-export function createSourceWithDependencies(dependencies?: BrowserDependencies): DataSource {
+export interface PancharevoDependencies extends BrowserDependencies {
+  readFeed?: (url: string) => Promise<string>;
+}
+
+export function createSourceWithDependencies(dependencies?: PancharevoDependencies): DataSource {
+  const readFeed = dependencies?.readFeed ?? fetchFeedXml;
   const articles = createBrowserSource({
     indexUrl: metadata.url,
     selectors,
@@ -118,7 +123,7 @@ export function createSourceWithDependencies(dependencies?: BrowserDependencies)
   return {
     async discoverItems() {
       try {
-        const feed = parseRssFeedItems(await fetchFeedXml(FEED_URL));
+        const feed = parseRssFeedItems(await readFeed(FEED_URL));
         const identifiers = new Set<string>();
         for (const item of feed) {
           // RSS dates are publication dates; only title dates describe an event window.

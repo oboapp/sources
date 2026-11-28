@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- Export `createSourceWithDependencies` so an instance can supply a Chromium launcher, request delay and optional RSS reader.
+
 ## 0.1.1
 
 - Restore discovery through the current planned-repairs RSS feed, retaining literal URLs and title-based Bulgarian event-date filtering.
