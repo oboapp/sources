@@ -6,6 +6,13 @@ import type {
 } from "./types.js";
 import { stripHtmlTags } from "./html.js";
 
+// The same colors appear in NIMH's municipal cells and styleGrid.css legend.
+const CELL_COLORS: Readonly<Record<string, WarningLevel>> = {
+  "#00ff00": "green",
+  "#ffff00": "yellow",
+  "#ff8800": "orange",
+  "#ff0000": "red",
+};
 
 /**
  * Column mapping for the weather warning table
@@ -22,58 +29,54 @@ const COLUMN_TYPES: WarningType[] = [
  * Parse warning level from CSS class, image, or cell content
  * If explicit color indicators are not found but cell has content, assume yellow
  */
-function parseWarningLevel(cellHtml: string, cellText: string): WarningLevel {
-  // Look for color indicators in class names, image sources, or Bulgarian text
-  const htmlLower = cellHtml.toLowerCase();
-
-  // Check for red indicators
-  if (
-    htmlLower.includes("red") ||
-    htmlLower.includes("червен") ||
-    htmlLower.includes("много опасно") ||
-    htmlLower.includes("_r.") ||
-    htmlLower.includes("level4") ||
-    htmlLower.includes("danger4")
-  ) {
+function indicatorLevel(value: string): WarningLevel | undefined {
+  if (/\bred\b|червен|много опасно|_r\.|level4|danger4/iu.test(value)) {
     return "red";
   }
-
-  // Check for orange indicators
-  if (
-    htmlLower.includes("orange") ||
-    htmlLower.includes("оранжев") ||
-    htmlLower.includes("опасно") ||
-    htmlLower.includes("_o.") ||
-    htmlLower.includes("level3") ||
-    htmlLower.includes("danger3")
-  ) {
+  if (/\b(?:orange|orng)\b|оранжев|_o\.|level3|danger3/iu.test(value)) {
     return "orange";
   }
-
-  // Check for yellow indicators
-  if (
-    htmlLower.includes("yellow") ||
-    htmlLower.includes("жълт") ||
-    htmlLower.includes("потенциално") ||
-    htmlLower.includes("_y.") ||
-    htmlLower.includes("level2") ||
-    htmlLower.includes("danger2")
-  ) {
+  if (/\b(?:yellow|julto)\b|жълт|потенциално|_y\.|level2|danger2/iu.test(value)) {
     return "yellow";
   }
-
-  // If there's text content in the cell, it means there's a warning - assume yellow
-  // (NIMH doesn't publish "green" warnings with text, only active warnings)
-  if (cellText.trim().length > 0) {
-    return "yellow";
+  if (/\bgreen\b|зелен/iu.test(value)) {
+    return "green";
   }
+  if (/опасно(?!\p{L})/iu.test(value)) {
+    return "orange";
+  }
+  return undefined;
+}
 
-  return "green";
+function explicitColor(tag: string): WarningLevel | undefined {
+  const color = /(?:background-color\s*:\s*|\sbgcolor\s*=\s*["']?)(#[\da-f]{6})\b/i.exec(tag)?.[1];
+  return color ? CELL_COLORS[color.toLowerCase()] : undefined;
+}
+
+function parseWarningLevel(cellHtml: string, cellText: string, notes: string[]): WarningLevel {
+  const cellTag = cellHtml.slice(0, cellHtml.indexOf(">"));
+  const markup = cellHtml.match(/<[^>]+>/g)?.join(" ") ?? "";
+  const marked = explicitColor(cellTag) ?? indicatorLevel(markup);
+  if (marked) {
+    return marked;
+  }
+  if (notes.length === 0) {
+    return "green";
+  }
+  const prose = notes.join(" ");
+  const proseLevel = indicatorLevel(prose);
+  if (proseLevel) {
+    return proseLevel;
+  }
+  if (mentionsNoDanger(cellText) && !/температур|жег|студ|слана|вятър|ветров|порив|валеж|дъжд|сняг|сне[гж]|поледиц|заледяв/iu.test(prose)) {
+    return "green";
+  }
+  return "yellow";
 }
 
 /**
  * Extract notes from a warning cell
- * Notes are typically separated by semicolons or line breaks
+ * Preserve the provider's semicolon-separated note order for historical hashes.
  */
 function parseNotes(cellText: string): string[] {
   if (!cellText.trim()) {
@@ -83,23 +86,52 @@ function parseNotes(cellText: string): string[] {
   // Split by semicolons and filter empty entries
   return cellText
     .split(";")
-    .map((note) => note.trim())
+    .map((note) => {
+      const text = note.trim();
+      if (!mentionsNoDanger(text)) {
+        return text;
+      }
+      return text.split(STATEMENT_BREAK).filter((sentence) => !mentionsNoDanger(sentence)).join(" ");
+    })
     .filter((note) => note.length > 0);
 }
 
-function extractRecommendationText(html: string, startIndex: number): string {
+function extractRecommendationText(html: string): string {
   const lowerHtml = html.toLowerCase();
   const markers = ["издадена на:", "<table"];
   let endIndex = html.length;
 
   for (const marker of markers) {
-    const markerIndex = lowerHtml.indexOf(marker, startIndex);
+    const markerIndex = lowerHtml.indexOf(marker);
     if (markerIndex !== -1 && markerIndex < endIndex) {
       endIndex = markerIndex;
     }
   }
 
-  return stripHtmlTags(html.slice(startIndex, endIndex), " ").trim();
+  const section = html.slice(0, endIndex);
+  const text = stripHtmlTags(section, " ").trim();
+  if (!mentionsNoDanger(text)) {
+    return text;
+  }
+  // Keep paragraphs and table rows distinct even when the author omits punctuation.
+  return section.split(/<br\b[^>]*>|<\/(?:p|div|li|tr|td)>/iu)
+    .map((block) => stripHtmlTags(block, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+function hasActiveRegionalHeader(beforeDate: string): boolean {
+  const table = beforeDate.slice(beforeDate.toLowerCase().lastIndexOf("<table"));
+  if (!/^<table\b[^>]*\bid\s*=\s*["']myTable1["']/iu.test(table) || /<\/table>/iu.test(table)) {
+    return false;
+  }
+  for (const match of table.matchAll(/(<tr\b[^>]*>)\s*<th\b[^>]*>([\s\S]*?)<\/th>/giu)) {
+    if (stripHtmlTags(match[2]!).trim().toLowerCase() === "софия") {
+      const level = explicitColor(match[1]!);
+      return level !== undefined && level !== "green";
+    }
+  }
+  return false;
 }
 
 /**
@@ -127,22 +159,27 @@ export function parseWeatherPage(
 
   const [, day, month, year] = forecastDateMatch;
   const forecastDate = `${year}-${month!.padStart(2, "0")}-${day!.padStart(2, "0")}`;
+  const afterDate = html.slice(forecastDateMatch.index + forecastDateMatch[0].length);
+  const nextForecast = forecastDateRegex.exec(afterDate);
+  const forecastHtml = afterDate.slice(0, nextForecast?.index);
 
   // Extract issued date (format: издадена на: YYYY-MM-DD HH:MM:SS)
   const issuedRegex =
     /издадена на[:\s]+(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/i;
-  const issuedMatch = issuedRegex.exec(html);
+  const issuedMatch = issuedRegex.exec(forecastHtml);
   const issuedAt = issuedMatch
     ? `${issuedMatch[1]}-${issuedMatch[2]}-${issuedMatch[3]}T${issuedMatch[4]}:${issuedMatch[5]}:${issuedMatch[6]}`
     : new Date().toISOString();
 
-  // Extract recommendation text (between "прогноза за: DATE" and the next known section)
-  const recommendationStart =
-    (forecastDateMatch.index ?? 0) + forecastDateMatch[0].length;
-  const recommendation = extractRecommendationText(html, recommendationStart);
-
-  // Find Sofia row in the table
-  const sofiaWarnings = parseSofiaRow(html);
+  const sofiaWarnings = parseSofiaRow(forecastHtml);
+  const regionalText = extractRecommendationText(forecastHtml);
+  let recommendation = regionalText;
+  if (mentionsNoDanger(regionalText)) {
+    const remaining = withoutBlanketAllClear(regionalText);
+    const confirmed = sofiaWarnings.length > 0 ||
+      (hasAffirmativeRegionalHazard(remaining) && hasActiveRegionalHeader(html.slice(0, forecastDateMatch.index)));
+    recommendation = confirmed ? remaining : "";
+  }
 
   return {
     forecastDate,
@@ -156,37 +193,19 @@ export function parseWeatherPage(
  * Parse the Sofia municipality row from the warning table
  */
 function parseSofiaRow(html: string): WarningCell[] {
-  const warnings: WarningCell[] = [];
-
-  // Find table rows containing "Столична" (Sofia municipality)
-  const tableMatch = html.match(/<table[\s\S]*?<\/table>/gi);
-  if (!tableMatch) {
-    return warnings;
-  }
-
-  for (const table of tableMatch) {
-    // Look for row with Столична
-    const rowRegex = /<tr[^>]*>[\s\S]*?Столична[\s\S]*?<\/tr>/i;
-    const rowMatch = rowRegex.exec(table);
-    if (!rowMatch) {
+  for (const [row] of html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)) {
+    const cells = row.match(/<td\b[^>]*>[\s\S]*?<\/td>/gi);
+    if (!cells?.[0] || stripHtmlTags(cells[0]).trim().toLowerCase() !== "столична") {
       continue;
     }
 
-    // Extract all cells from the row
-    const cellMatches = rowMatch[0].match(/<td[^>]*>([\s\S]*?)<\/td>/gi);
-    if (!cellMatches) {
-      continue;
-    }
-
-    // Skip first cell (municipality name), process remaining 5 warning columns
-    for (let i = 1; i < cellMatches.length && i <= 5; i++) {
-      const cellHtml = cellMatches[i]!;
+    const warnings: WarningCell[] = [];
+    for (let i = 1; i < cells.length && i <= COLUMN_TYPES.length; i++) {
+      const cellHtml = cells[i]!;
       const cellText = stripHtmlTags(cellHtml, " ").trim();
-      const level = parseWarningLevel(cellHtml, cellText);
       const notes = parseNotes(cellText);
-
-      // Only add if there's actual content (not green/empty)
-      if (notes.length > 0 || level !== "green") {
+      const level = parseWarningLevel(cellHtml, cellText, notes);
+      if (level !== "green") {
         warnings.push({
           type: COLUMN_TYPES[i - 1]!,
           level,
@@ -194,12 +213,9 @@ function parseSofiaRow(html: string): WarningCell[] {
         });
       }
     }
-
-    // Found Sofia row, stop searching
-    break;
+    return warnings;
   }
-
-  return warnings;
+  return [];
 }
 
 /**
@@ -210,7 +226,32 @@ const NO_DANGER_PHRASES = [
   "няма опасност",
   "без опасност",
   "не се очаква опасност",
+  "без опасни явления",
+  "не се очакват опасни явления",
 ];
+const STATEMENT_BREAK = /\n+|(?<=[.!?;])\s+/u;
+
+function mentionsNoDanger(text: string): boolean {
+  const lower = text.toLowerCase();
+  return NO_DANGER_PHRASES.some((phrase) => lower.includes(phrase));
+}
+
+// NIMH reports these four hazards only at regional level.
+function hasAffirmativeRegionalHazard(text: string): boolean {
+  return text.split(STATEMENT_BREAK).some((sentence) => {
+    return !mentionsNoDanger(sentence) && /мъгл|гръмотевиц|гръмотевич|вълнение|вятър над морето/iu.test(sentence);
+  });
+}
+
+function withoutBlanketAllClear(text: string): string {
+  const sentences = text.split(STATEMENT_BREAK);
+  const remaining = sentences.filter((sentence) => {
+    const normalized = sentence.toLowerCase().trim().replace(/[.!?;]+$/u, "").trim()
+      .replace(/^за софия\s+/u, "").replace(/\s+от опасно време$/u, "");
+    return !NO_DANGER_PHRASES.includes(normalized);
+  });
+  return remaining.length === sentences.length ? text : remaining.join(" ");
+}
 
 /**
  * Check if the parsed data contains any actual warnings
@@ -222,13 +263,8 @@ export function hasActiveWarnings(data: WeatherPageData): boolean {
   }
 
   // Check recommendation text - only counts if it's not a "no danger" message
-  if (data.recommendation.length > 0) {
-    const lowerRec = data.recommendation.toLowerCase();
-    const isNoDanger = NO_DANGER_PHRASES.some((phrase) =>
-      lowerRec.includes(phrase),
-    );
-    return !isNoDanger;
+  if (mentionsNoDanger(data.recommendation)) {
+    return hasAffirmativeRegionalHazard(data.recommendation);
   }
-
-  return false;
+  return /\p{L}/u.test(data.recommendation);
 }

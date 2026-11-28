@@ -9,6 +9,14 @@
     "originalByteLength": 809243,
     "fixtureDerivation": "Retains captured forecast marker, issue marker, recommendation and exact Sofia table row. The complete parsed data, identifier and built content were deep-compared with the original full browser-serialized response."
   },
+  "sofiaWindNov12": {
+    "fixture": "sofia-wind-nov12.html",
+    "origin": "Representative HTML reconstructed from the stored November 12 warning. The original provider HTML and private delivered notification snapshot were unavailable. The issue timestamp in this fixture is illustrative.",
+    "storedMessage": "https://oboapp.online/?messageId=Ulx79Vpq",
+    "storedEvidence": "The public Sofia message records the forecast date, yellow wind code, exact hazard note, blanket regional all-clear and historical identifier ending in e666b9c97db6. The original parser reproduces its plain text, Markdown and identifier from this fixture.",
+    "warningCorroboration": "https://www.sofia.bg/documents/d/guest/buletin-direkciaapp-20261112",
+    "markupEvidence": "On November 28 the NIMH Sofia page showed a dated regional recommendation in myTable1 followed by the Столична municipal hazard row in myTable. The date query did not retrieve the November 12 provider HTML. The public styleGrid.css legend maps green, yellow, orange and red to #00ff00, #ffff00, #ff8800 and #ff0000."
+  },
   "activeEntities": {
     "origin": "Synthetic active-warning fixture, not a captured provider warning.",
     "input": "active-entities-input.html",

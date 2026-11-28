@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- Use the Sofia municipality's warning cells for the selected forecast date
+  and honor NIMH's warning colors. Omit blanket all-clear text from active
+  alerts and keep regional hazard guidance. The November 12 wind warning
+  retains its historical source identifier.
+
 ## 0.1.1
 
 - Discover warnings once the server-rendered DOM is ready, even when background

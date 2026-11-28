@@ -102,6 +102,27 @@ test("returns no candidates for the captured no-danger provider page", async () 
   await source.close?.();
 });
 
+test("publishes the November 12 Sofia wind warning without the regional all-clear", async () => {
+  const html = readFileSync(new URL("./fixtures/sofia-wind-nov12.html", import.meta.url), "utf8");
+  const source = createNimhSource(browserFixture(html));
+  try {
+    const page = await source.discoverItems();
+    assert.deepEqual(page.items, [{
+      identifier: "https://weather.bg/obshtini/index.php?z=u&o=SOF&date=2026-11-12&h=e666b9c97db6",
+    }]);
+    const content = await source.fetchItem(page.items[0]!);
+    const heading = "Жълт код за опасно време за 12.11.2026 (четвъртък)";
+    const wind = "Силен вятър: скорост 14-19 m/s (50-69 km/h)  и/или пориви до 24 m/s (90 km/h)";
+    assert.equal(content.message, `${heading}\n\n${wind}`);
+    assert.equal(content.markdownText, `**${heading}**\n\n**Жълт код за вятър**\n- ${wind}`);
+    assert.equal(content.cityWide, true);
+    assert.equal(content.timespanStart, "2026-11-11T22:00:00.000Z");
+    assert.equal(content.timespanEnd, "2026-11-12T21:59:59.000Z");
+  } finally {
+    await source.close?.();
+  }
+});
+
 test("isolates listing caches and preserves exact identifiers", async () => {
   const source = createNimhSource(browserFixture());
   const other = createNimhSource(browserFixture());

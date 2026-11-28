@@ -120,6 +120,117 @@ describe("parseWeatherPage", () => {
     assert.deepEqual(result.sofiaWarnings, [{ type: "wind", level: "red", notes: [] }]);
   });
 
+  it("reads only the exact Sofia municipality row in the selected forecast", () => {
+    const other = "<tr><td>Своге</td><td></td><td></td><td class='red'>Силен вятър</td><td></td><td></td></tr>";
+    const html = page(["", "", "", "", ""], "Няма опасност").replace("<tr><td>Столична", other + "<tr><td>Столична");
+    const nextForecast = page(["", "", "Силен вятър", "", ""]).replace("01.02.2026", "02.02.2026");
+    for (const input of [html, html.replace("<td>Столична</td>", "<td>Друга община</td>") + nextForecast]) {
+      const result = parseWeatherPage(input);
+      assert.ok(result);
+      assert.deepEqual(result.sofiaWarnings, []);
+      assert.equal(hasActiveWarnings(result), false);
+    }
+  });
+
+  it("keeps actionable regional guidance and qualified advice alongside a local warning", () => {
+    const advice = "Няма опасност от наводнения. Избягвайте откритите места.";
+    const result = parseWeatherPage(page(["", "", "Силен вятър", "", ""], "Няма опасност. " + advice));
+    assert.ok(result);
+    assert.equal(result.recommendation, advice);
+  });
+
+  it("does not turn an uncolored all-clear cell or an empty provider placeholder into an alert", () => {
+    const result = parseWeatherPage(page(["", "", "Няма опасност", "", ""], "---"));
+    assert.ok(result);
+    assert.equal(hasActiveWarnings(result), false);
+  });
+
+  it("keeps a recommendation-only hazard following a standalone all-clear", () => {
+    const region = '<table id="myTable1"><tr bgcolor="#FFFF00"><th><h3>София</h3></th></tr><tr><td>';
+    const result = parseWeatherPage(region + page(["", "", "", "", ""], "Няма опасност. Гъста мъгла."));
+    assert.ok(result);
+    assert.equal(result.recommendation, "Гъста мъгла.");
+    assert.equal(hasActiveWarnings(result), true);
+  });
+
+  it("preserves a confirmed regional fog warning alongside a qualified flood all-clear", () => {
+    const header = '<table id="myTable1"><tr bgcolor="#FFFF00"><th>София</th></tr><tr><td>';
+    for (const recommendation of [
+      "Няма опасност от наводнения. Гъста мъгла.",
+      "Гъста мъгла. Няма опасност от наводнения.",
+    ]) {
+      const html = header + page(["", "", "", "", ""], recommendation);
+      const result = parseWeatherPage(html);
+      assert.ok(result);
+      assert.deepEqual(result.sofiaWarnings, []);
+      assert.equal(result.recommendation, recommendation);
+      assert.equal(hasActiveWarnings(result), true);
+    }
+    const negative = parseWeatherPage(header + page(["", "", "", "", ""], "Няма опасност от мъгла. Следете прогнозата."));
+    assert.ok(negative);
+    assert.equal(hasActiveWarnings(negative), false);
+  });
+
+  it("requires a positive warning before carrying regional advice into an alert", () => {
+    const html = page(["", "", "", "", ""], "Няма опасност. Следете прогнозата.");
+    for (const input of [
+      html,
+      '<table id="myTable1"><tr bgcolor="#FFFF00"><th>София</th></tr><tr><td>' + html,
+      '<table id="myTable1"><tr bgcolor="#00ff00"><th>София</th></tr><tr><td>' + html,
+      '<table id="myTable1"><tr bgcolor="#FFFF00"><th>Своге</th></tr><tr><td>' + html,
+      '<table id="myTable1"><tr bgcolor="#FFFF00"><th>София</th></tr></table>' + html,
+    ]) {
+      const result = parseWeatherPage(input);
+      assert.ok(result);
+      assert.equal(hasActiveWarnings(result), false);
+    }
+  });
+
+  it("recognizes an unpunctuated all-clear as a separate paragraph or line", () => {
+    for (const regional of [
+      "<p>Няма опасност</p><p>Избягвайте откритите места.</p>",
+      "Няма опасност<br>Избягвайте откритите места.",
+    ]) {
+      const result = parseWeatherPage(page(["", "", "Силен вятър", "", ""], regional));
+      assert.ok(result);
+      assert.equal(result.recommendation, "Избягвайте откритите места.");
+      assert.equal(hasActiveWarnings(result), true);
+    }
+  });
+
+  it("gives explicit colors priority over descriptions and requires affirmative unmarked cell text", () => {
+    const result = parseWeatherPage(page([
+      '<span class="green">Текст</span>',
+      '',
+      '<span class="yellow">Времето е потенциално опасно.</span>',
+      'Няма опасност от силен дъжд.',
+      '',
+    ], "Няма опасност"));
+    assert.ok(result);
+    assert.deepEqual(result.sofiaWarnings, [
+      { type: "wind", level: "yellow", notes: ["Времето е потенциално опасно."] },
+    ]);
+    const clear = parseWeatherPage(page(["", "", "Няма опасност от силен вятър.", "", ""], "Няма опасност"));
+    assert.ok(clear);
+    assert.equal(hasActiveWarnings(clear), false);
+    const mixed = parseWeatherPage(page(["", "", "Силен вятър. Няма опасност от наводнения.", "", ""]));
+    assert.ok(mixed);
+    assert.deepEqual(mixed.sofiaWarnings, [{ type: "wind", level: "yellow", notes: ["Силен вятър."] }]);
+  });
+
+  it("honors the provider's cell colors, including an empty colored warning and a green cell with text", () => {
+    const html = `прогноза за: 01.02.2026<table><tr><td>Столична</td>
+      <td style="background-color:#FF0000"></td><td bgcolor="#ff8800">Студ</td>
+      <td style="background-color: #ffff00;">Вятър</td><td style="background-color:#00ff00">Няма опасност</td><td></td></tr></table>`;
+    const result = parseWeatherPage(html);
+    assert.ok(result);
+    assert.deepEqual(result.sofiaWarnings, [
+      { type: "high_temperature", level: "red", notes: [] },
+      { type: "low_temperature", level: "orange", notes: ["Студ"] },
+      { type: "wind", level: "yellow", notes: ["Вятър"] },
+    ]);
+  });
+
   it("ignores empty semicolon-separated notes and columns after the first five", () => {
     const result = parseWeatherPage(page(["", "", " ; Вятър; ; Дъжд; ", "", "", "Ignored"]));
     assert.ok(result);

@@ -37,8 +37,14 @@ and the captured page exposed no JSON discovery API.
 
 - Catalog identity remains `nimh-severe-weather`, named `НИМХ - Опасно време`,
   supporting `bg.sofia`. Its existing non-emergent schedule belongs to Obo.
-- Content preserves the Bulgarian title, plain text, Markdown, warning-severity
-  precedence, no-danger phrases and recommendation-only alerts.
+- The plain text and Markdown use the highest active warning in the
+  `Столична` municipality row for the forecast date. A blanket regional
+  all-clear is omitted. Actionable regional recommendations, including
+  warnings for hazards covered only at regional level, remain eligible.
+  When regional prose mixes an all-clear with advice, the source requires
+  an active municipal warning or a colored Sofia regional warning for a
+  regional-only hazard such as fog.
+  A warning-free forecast produces no item.
 - `datePublished` retains the literal provider issue timestamp, including its
   absence of a timezone suffix. A missing issue timestamp falls back to the
   current ISO time, as before.
@@ -48,18 +54,20 @@ and the captured page exposed no JSON discovery API.
   GeoJSON is an empty FeatureCollection. The Obo runner must support city-wide
   content before deploying this package.
 
-The inherited table matcher can include cells from an earlier municipality row.
-HTML entity semicolons can also split notes. These rules affect existing hashes
-and are retained here. Correcting them requires separate parser and historical
-identity review. The provider fixtures record their provenance; synthetic active
-warnings are labelled explicitly.
+The parser reads the municipality cell colors from NIMH's warning legend.
+Correcting a previously misread municipality or severity can change the
+structured warnings and their hash. Removing regional all-clear prose preserves
+the hash, including for the November 12, 2026 wind warning. Existing records
+and notification snapshots stay in Obo. HTML entity semicolons can split notes
+and remain part of the historical identity. The test fixtures record which
+inputs were captured and which were reconstructed.
 
 ## Use
 
 Install the published package with Node.js 20.3 or later:
 
 ```sh
-pnpm add --save-exact @oboapp/source-nimh-severe-weather@0.1.1
+pnpm add --save-exact @oboapp/source-nimh-severe-weather@0.1.2
 ```
 
 ESM and CommonJS exports include TypeScript declarations. Load browser-safe
