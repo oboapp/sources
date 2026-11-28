@@ -15,6 +15,8 @@ import { metadata } from "@oboapp/source-rayon-pancharevo-bg/metadata";
 
 Pass the runtime factory and browser-safe metadata to Obo's source runner. Direct SDK consumers call `await createSource({ locality: "bg.sofia" })`, then `discoverItems()` and `fetchItem(item)`. Call `await source.close?.()` in `finally`.
 
+For a private proxy, import `createSourceWithDependencies` from the same package. Pass `{ launchBrowser, delay, readFeed }`. The source calls `readFeed(url)` for discovery and uses the browser from `launchBrowser()` for articles. The reader must return the RSS XML as a string and reject on HTTP or network failures. The source calls `delay()` after every feed and article attempt. Supply a two-second delay to preserve the default pacing. Omitting `readFeed` uses the package's direct RSS reader.
+
 ## Compatibility
 
 Discovery reads the first page of the [advertised RSS feed](https://www.pancharevo.org/gradska-i-okolna-sreda/planovi-remonti?format=feed&type=rss). It accepts the current planned-repairs article paths and legacy infrastructure paths, excludes URLs with a `start` query parameter, and removes duplicate URLs. Percent encoding, query strings and fragments remain part of the identifier.

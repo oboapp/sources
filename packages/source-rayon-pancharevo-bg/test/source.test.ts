@@ -5,9 +5,9 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { RssFeedFetchError } from "@oboapp/source-web-utils/rss";
-import { createSourceWithDependencies, FEED_URL } from "../dist/esm/browser.js";
+import { FEED_URL } from "../dist/esm/browser.js";
 import { extractDateCandidate, isDateRelevant, parseBulgarianDateOrRange, parsePancharevoDateToIso } from "../dist/esm/dates.js";
-import { createSource } from "../dist/esm/index.js";
+import { createSource, createSourceWithDependencies } from "../dist/esm/index.js";
 import { metadata } from "../dist/esm/metadata.js";
 import { browserFixture } from "./browser-fixture.js";
 
@@ -38,6 +38,31 @@ function mockFeed(items: string[], status = 200) {
 afterEach(() => {
   mock.timers.reset();
   mock.restoreAll();
+});
+
+test("uses the supplied RSS reader on success and failure", async () => {
+  const fixture = browserFixture(indexUrl, listingHtml, detailHtml);
+  const directFetch = mock.method(globalThis, "fetch", async () => {
+    throw new Error("Unexpected direct RSS request");
+  });
+  const readFeed = mock.fn(async (url: string) => {
+    assert.equal(url, FEED_URL);
+    return `<rss><channel>${feedItem(identifier)}</channel></rss>`;
+  });
+  const source = createSourceWithDependencies({ ...fixture, readFeed });
+  try {
+    assert.deepEqual(await source.discoverItems(), { items: [{ identifier }] });
+    readFeed.mock.mockImplementation(() => {
+      throw new Error("Feed unavailable");
+    });
+    await assert.rejects(source.discoverItems(), /Feed unavailable/);
+    assert.equal(readFeed.mock.callCount(), 2);
+    assert.equal(directFetch.mock.callCount(), 0);
+    assert.equal(fixture.launchBrowser.mock.callCount(), 0);
+    assert.equal(fixture.delay.mock.callCount(), 2);
+  } finally {
+    await source.close?.();
+  }
 });
 
 test("preserves literal identifiers and the legacy article content with one browser", async () => {
@@ -388,6 +413,7 @@ test("exports the legacy identity through ESM and CommonJS", () => {
   const require = createRequire(import.meta.url);
   assert.equal(typeof createSource, "function");
   assert.equal(typeof require("../dist/cjs/index.js").createSource, "function");
+  assert.equal(typeof require("../dist/cjs/index.js").createSourceWithDependencies, "function");
   assert.deepEqual(require("../dist/cjs/metadata.js").metadata, metadata);
   assert.deepEqual(metadata, {
     id: "rayon-pancharevo-bg",
