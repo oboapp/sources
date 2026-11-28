@@ -3,6 +3,7 @@ import { normalizeGeoJson, type ToploWarning } from "./geometry.js";
 
 export interface ToploIncident {
   identifier: string;
+  type: number | undefined;
   name: string;
   addresses: string;
   fromDate: string;
@@ -50,6 +51,7 @@ export function parseIncidents(
       }
       incidents.push({
         identifier: `https://toplo.bg/incidents/${info.ContentItemId}`,
+        type: "Type" in info && typeof info.Type === "number" ? info.Type : undefined,
         name: info.Name,
         addresses: info.Addresses,
         fromDate: info.FromDate,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Start heating alerts with the incident type, affected area and expected restoration time. Label the start and restoration times in the Markdown details and keep provider addresses on separate lines.
+
 ## 0.2.0
 
 - Add an optional listing observer to both module entrypoints. It receives the fetched HTML and observation time before content parsing, using the existing request.
