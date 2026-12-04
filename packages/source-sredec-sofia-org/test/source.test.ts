@@ -7,6 +7,7 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Window } from "happy-dom";
 import type { HybridDependencies } from "@oboapp/source-web-utils";
+import { RssFeedHttpError } from "@oboapp/source-web-utils/rss";
 import { createSource, createSourceWithDependencies } from "../dist/esm/index.js";
 import { metadata } from "../dist/esm/metadata.js";
 
@@ -142,6 +143,44 @@ test("falls back to the RSS title, retains Sredets-specific content, and reuses 
   assert.equal(fixture.closeBrowser.mock.callCount(), 1);
 });
 
+test("uses the API title and UTC publication time when collecting content after a feed 415", async () => {
+  const fixture = browserFixture('<div class="single-blog-content entry"><p>Road repair</p></div>');
+  const launchBrowser = mock.fn(async () => fixture.browser);
+  const fetchPosts = mock.fn(async () => Response.json([{
+    link: identifier,
+    title: { rendered: "API title" },
+    date_gmt: "2026-09-08T12:39:00",
+  }], { headers: { "X-WP-TotalPages": "1" } }));
+  const listing = listingDependencies();
+  const source = createSourceWithDependencies({
+    launchBrowser,
+    delay: listing.delay,
+  }, {
+    ...listing,
+    fetchFeed: async (url) => {
+      if (decodeURI(url).includes("полезна-информация")) {
+        throw new RssFeedHttpError(415, url);
+      }
+      return emptyFeed;
+    },
+    fetchPosts,
+  });
+
+  const page = await source.discoverItems();
+  assert.deepEqual(page.items, [{
+    identifier,
+    payload: { title: "API title", date: "2026-09-08T12:39:00.000Z" },
+  }]);
+  assert.equal(fetchPosts.mock.callCount(), 1);
+  assert.equal(launchBrowser.mock.callCount(), 0);
+  assert.deepEqual(await source.fetchItem(page.items[0]!), {
+    title: "API title",
+    datePublished: "2026-09-08T12:39:00.000Z",
+    message: "Road repair",
+  });
+  await source.close?.();
+});
+
 for (const [name, html, failNavigation] of [
   ["missing page content", '<h1 class="single-post-title">Title</h1><article>Wrong body</article>', false],
   ["navigation failure", "", true],
@@ -220,7 +259,7 @@ test("loads catalog metadata in a checkout named after a runtime dependency", (t
     const child = spawnSync(process.execPath, ["-e", `
       const Module = require("node:module");
       const load = Module._load;
-      const runtime = ["playwright", "playwright-core", "turndown", "@oboapp/source-web-utils"];
+      const runtime = ["html-entities", "playwright", "playwright-core", "turndown", "@oboapp/source-web-utils"];
       Module._load = function (request, ...args) {
         if (runtime.some((name) => request === name || request.startsWith(name + "/"))) {
           throw new Error("Catalog loaded collection runtime: " + request);
