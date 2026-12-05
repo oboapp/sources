@@ -1,6 +1,6 @@
 {
   "name": "@oboapp/source-sredec-sofia-org",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Paginated RSS and webpage source for Sofia district Sredets",
   "main": "./dist/cjs/index.js",
   "scripts": {
@@ -60,7 +60,8 @@
   },
   "dependencies": {
     "@oboapp/source-sdk": "0.1.1",
-    "@oboapp/source-web-utils": "workspace:*"
+    "@oboapp/source-web-utils": "workspace:*",
+    "html-entities": "2.6.0"
   },
   "devDependencies": {
     "happy-dom": "20.0.11"

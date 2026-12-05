@@ -318,6 +318,9 @@ importers:
       '@oboapp/source-web-utils':
         specifier: workspace:*
         version: link:../source-web-utils
+      html-entities:
+        specifier: 2.6.0
+        version: 2.6.0
     devDependencies:
       happy-dom:
         specifier: 20.0.11
