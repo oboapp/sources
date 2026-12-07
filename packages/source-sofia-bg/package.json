@@ -1,6 +1,6 @@
 {
   "name": "@oboapp/source-sofia-bg",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Municipal news, repairs and traffic notices from Sofia",
   "license": "Unlicense",
   "type": "module",

@@ -9,7 +9,7 @@ import { discoverListing } from "../dist/esm/listing.js";
 
 const repairs = "https://www.sofia.bg/bg/repairs-and-traffic-changes";
 const news = "https://www.sofia.bg/bg/news";
-const rss = "https://www.sofia.bg/news/-/asset_publisher/1ZlMReQfODHE/rss";
+const rss = "https://www.sofia.bg/bg/web/epsof-rss/rss-news/-/asset_publisher/cjfc/rss";
 const listed = "https://www.sofia.bg/bg/web/guest/w/7983928";
 const newsId = "https://www.sofia.bg/news/-/asset_publisher/abc/content/id/123";
 const title = "Ремонт на улица";
@@ -27,7 +27,7 @@ function listing(path: string, headline: string, next?: string): string {
     ${next ? `<a title="Следваща страница" href="${next}">Next</a>` : ""}</main>`;
 }
 
-function provider(t: TestContext, pages: Map<string, string | number>, xml: string | number) {
+function provider(t: TestContext, pages: Map<string, string | number | Error>, xml: string | number) {
   const requests: string[] = [];
   const closed: string[] = [];
   const rssFetch = t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
@@ -47,6 +47,9 @@ function provider(t: TestContext, pages: Map<string, string | number>, xml: stri
           assert.equal(options.waitUntil, "domcontentloaded");
           const result = pages.get(url);
           assert.notEqual(result, undefined, url);
+          if (result instanceof Error) {
+            throw result;
+          }
           const status = typeof result === "number" ? result : 200;
           if (typeof result === "string") {
             window.document.body.innerHTML = result;
@@ -104,6 +107,29 @@ test("preserves literal listing and RSS identifiers, date priority, content and 
   await assert.rejects(source.fetchItem(page.items[0]!), /not discovered/);
 });
 
+test("discovers a municipality RSS item and strips its redirect query", async (t) => {
+  const identifier = "https://www.sofia.bg/bg/web/guest/w/8228051";
+  const itemUrl = `${identifier}?redirect=%2Fbg%2Fweb%2Fepsof-rss%2Frss-news%2F-%2Fasset_publisher%2Fcjfc%2Frss`;
+  const municipalFeed = `<rss xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0"><channel><title>Столична община</title>
+    <item><title><![CDATA[Временна организация на движението]]></title>
+      <link>${itemUrl}</link><description/>
+      <pubDate>Mon, 07 Dec 2026 11:24:00 GMT</pubDate>
+      <dc:date>2026-12-07T11:24:00Z</dc:date>
+      <guid isPermaLink="false">${itemUrl}</guid>
+    </item></channel></rss>`;
+  const { requests } = provider(t, new Map<string, string | number>([[repairs, 403], [identifier, fragments]]), municipalFeed);
+  const source = createSource({ locality: "bg.sofia" });
+  const page = await source.discoverItems();
+  assert.deepEqual(page.items, [{ identifier, payload: { title: "Временна организация на движението" } }]);
+  assert.deepEqual(await source.fetchItem(page.items[0]!), {
+    title: "Временна организация на движението", datePublished: "2026-12-07T11:24:00.000Z", message: "News article",
+  });
+  assert.deepEqual(requests, [repairs, identifier]);
+  assert.ok(page.nextCursor);
+  await assert.rejects(source.discoverItems(page.nextCursor), /Sofia article discovery failed/);
+  await source.close?.();
+});
+
 test("falls back to the news listing and deduplicates locale and guest aliases", async (t) => {
   const { requests } = provider(t, new Map([
     [repairs, listing(listed, title)],
@@ -158,11 +184,64 @@ test("reports both failed discoveries with no incomplete candidates", async (t) 
   const source = createSource({ locality: "bg.sofia" });
   await assert.rejects(source.discoverItems(), (error) => {
     return error instanceof AggregateError && error.errors.length === 2 &&
-      error.errors[0]?.message.includes("No dated articles") && error.errors[1]?.message.includes("HTTP 503");
+      error.errors[0]?.message.includes("no recognizable article cards") &&
+      error.errors[1] instanceof AggregateError &&
+      error.errors[1].errors[0]?.message.includes("does not look like RSS") &&
+      error.errors[1].errors[1]?.message.includes("HTTP 503");
   });
   await assert.rejects(source.discoverItems("unexpected"), /cursor/);
   assert.deepEqual(requests, [repairs, news]);
   await source.close?.();
+});
+
+test("distinguishes a security challenge from unrecognized and invalid listings", async (t) => {
+  const pages = new Map<string, string | number | Error>([
+    [repairs, "<div>Столична община: проверка за сигурност. Your support ID is: 12345</div>"],
+  ]);
+  const { browser } = provider(t, pages, "<rss/>");
+  const discover = () => discoverListing(browser as unknown as Browser, repairs, {}, async () => {
+    return undefined;
+  });
+
+  await assert.rejects(discover(), /security challenge/);
+  pages.set(repairs, "<main id='main-content'></main>");
+  await assert.rejects(discover(), /no recognizable article cards \(main content present\)/);
+  pages.set(repairs, "<div>No listing</div>");
+  await assert.rejects(discover(), /no recognizable article cards \(main content missing\)/);
+  pages.set(repairs, '<main id="main-content"><a href="/w/123"><span class="date">31.02.2026</span><div class="news-title">Invalid date</div></a></main>');
+  await assert.rejects(discover(), /1 article cards but none have valid dates and links/);
+  pages.set(repairs, '<main id="main-content"><a href="http://["><span class="date">02.10.2026</span><div class="news-title">Invalid URL</div></a></main>');
+  await assert.rejects(discover(), /1 article cards but none have valid dates and links/);
+});
+
+test("preserves both news failures after yielding successful repairs", async (t) => {
+  provider(t, new Map<string, string | number>([[repairs, listing(listed, title)], [news, 403]]), 403);
+  const source = createSource({ locality: "bg.sofia" });
+  const page = await source.discoverItems();
+  assert.deepEqual(page.items.map((item) => item.identifier), [listed]);
+  assert.ok(page.nextCursor);
+  await assert.rejects(source.discoverItems(page.nextCursor), (error) => {
+    if (!(error instanceof AggregateError) || !(error.errors[0] instanceof AggregateError)) {
+      return false;
+    }
+    const [rssError, listingError] = error.errors[0].errors;
+    return rssError instanceof Error && rssError.message.includes("403") &&
+      listingError instanceof Error && listingError.message.includes("403");
+  });
+  await source.close?.();
+});
+
+test("retains the navigation timeout and requested listing URL", async (t) => {
+  const timeout = new Error("navigation timed out");
+  const { browser } = provider(t, new Map([[repairs, timeout]]), "<rss/>");
+  await assert.rejects(
+    discoverListing(browser as unknown as Browser, repairs, {}, async () => {
+      return undefined;
+    }),
+    (error) => {
+      return error instanceof Error && error.message.includes(repairs) && error.cause === timeout;
+    },
+  );
 });
 
 test("closes a failed detail, retries next scan and rejects a cancelled scan", async (t) => {

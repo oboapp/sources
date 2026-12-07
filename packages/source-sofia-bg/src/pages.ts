@@ -10,10 +10,14 @@ export const REPAIRS_LISTING_URL =
 export async function extractListingPage(page: Page, listingUrl = REPAIRS_LISTING_URL): Promise<{
   posts: Article[];
   nextUrl: string | null;
+  titleCount: number;
+  hasMainContent: boolean;
+  securityChallenge: boolean;
 }> {
   return page.evaluate((baseUrl) => {
     const posts: Article[] = [];
-    for (const titleEl of Array.from(document.querySelectorAll("#main-content .news-title"))) {
+    const titles = Array.from(document.querySelectorAll("#main-content .news-title"));
+    for (const titleEl of titles) {
       const link = titleEl.closest("a");
       const href = link?.getAttribute("href");
       const title = titleEl.textContent?.replaceAll(/\s+/g, " ").trim();
@@ -30,7 +34,12 @@ export async function extractListingPage(page: Page, listingUrl = REPAIRS_LISTIN
       ) {
         continue;
       }
-      const url = new URL(href, baseUrl);
+      let url: URL;
+      try {
+        url = new URL(href, baseUrl);
+      } catch {
+        continue;
+      }
       if (
         url.hostname !== "www.sofia.bg" ||
         url.protocol !== "https:" ||
@@ -44,8 +53,13 @@ export async function extractListingPage(page: Page, listingUrl = REPAIRS_LISTIN
     }
     const next = document.querySelector("#main-content a[title='Следваща страница']")?.getAttribute("href");
     const nextUrl = next ? new URL(next, baseUrl) : null;
+    const text = document.body?.textContent?.toLowerCase() ?? "";
     return {
       posts,
+      titleCount: titles.length,
+      hasMainContent: document.querySelector("#main-content") !== null,
+      securityChallenge: text.includes("support id") &&
+        (text.includes("captcha") || text.includes("проверка за сигурност") || text.includes("enable javascript")),
       nextUrl:
         nextUrl?.hostname === "www.sofia.bg" &&
         nextUrl.protocol === "https:" &&

@@ -18,7 +18,12 @@ export async function reportWarning(options: SofiaOptions, message: string, deta
 }
 
 export async function navigate(page: Page, url: string): Promise<void> {
-  const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  let response;
+  try {
+    response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  } catch (error) {
+    throw new Error(`Sofia navigation failed: ${url}`, { cause: error });
+  }
   if (!response?.ok()) {
     throw new Error(`Sofia HTTP ${response?.status() ?? "no response"}: ${url}`);
   }
@@ -54,7 +59,13 @@ export async function discoverListing(
       await navigate(page, url);
       const listing = await extractListingPage(page, listingUrl);
       if (listing.posts.length === 0) {
-        throw new Error(`No dated articles found on listing: ${url}`);
+        if (listing.securityChallenge) {
+          throw new Error(`Sofia listing returned a security challenge: ${url}`);
+        }
+        if (listing.titleCount > 0) {
+          throw new Error(`Sofia listing has ${listing.titleCount} article cards but none have valid dates and links: ${url}`);
+        }
+        throw new Error(`Sofia listing has no recognizable article cards (main content ${listing.hasMainContent ? "present" : "missing"}): ${url}`);
       }
       posts.push(...listing.posts);
       if (listing.posts.every((post) => options.isKnownArticle?.(post.url, post.title))) {
