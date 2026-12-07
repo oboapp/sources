@@ -8,7 +8,7 @@ import { articleUrlKey, extractPostDetails, REPAIRS_LISTING_URL, type Article } 
 export { articleUrlKey } from "./pages.js";
 export type { SofiaOptions } from "./listing.js";
 
-const NEWS_FEED = "https://www.sofia.bg/news/-/asset_publisher/1ZlMReQfODHE/rss";
+const NEWS_FEED = "https://www.sofia.bg/bg/web/epsof-rss/rss-news/-/asset_publisher/cjfc/rss";
 const NEWS_LISTING = "https://www.sofia.bg/bg/news";
 const REPORT_ERRORS = "report-discovery-errors";
 

@@ -9,7 +9,7 @@ import { discoverListing } from "../dist/esm/listing.js";
 
 const repairs = "https://www.sofia.bg/bg/repairs-and-traffic-changes";
 const news = "https://www.sofia.bg/bg/news";
-const rss = "https://www.sofia.bg/news/-/asset_publisher/1ZlMReQfODHE/rss";
+const rss = "https://www.sofia.bg/bg/web/epsof-rss/rss-news/-/asset_publisher/cjfc/rss";
 const listed = "https://www.sofia.bg/bg/web/guest/w/7983928";
 const newsId = "https://www.sofia.bg/news/-/asset_publisher/abc/content/id/123";
 const title = "Ремонт на улица";
@@ -105,6 +105,29 @@ test("preserves literal listing and RSS identifiers, date priority, content and 
   await source.close?.();
   assert.equal(browser.close.mock.callCount(), 1);
   await assert.rejects(source.fetchItem(page.items[0]!), /not discovered/);
+});
+
+test("discovers a municipality RSS item and strips its redirect query", async (t) => {
+  const identifier = "https://www.sofia.bg/bg/web/guest/w/8228051";
+  const itemUrl = `${identifier}?redirect=%2Fbg%2Fweb%2Fepsof-rss%2Frss-news%2F-%2Fasset_publisher%2Fcjfc%2Frss`;
+  const municipalFeed = `<rss xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0"><channel><title>Столична община</title>
+    <item><title><![CDATA[Временна организация на движението]]></title>
+      <link>${itemUrl}</link><description/>
+      <pubDate>Mon, 07 Dec 2026 11:24:00 GMT</pubDate>
+      <dc:date>2026-12-07T11:24:00Z</dc:date>
+      <guid isPermaLink="false">${itemUrl}</guid>
+    </item></channel></rss>`;
+  const { requests } = provider(t, new Map<string, string | number>([[repairs, 403], [identifier, fragments]]), municipalFeed);
+  const source = createSource({ locality: "bg.sofia" });
+  const page = await source.discoverItems();
+  assert.deepEqual(page.items, [{ identifier, payload: { title: "Временна организация на движението" } }]);
+  assert.deepEqual(await source.fetchItem(page.items[0]!), {
+    title: "Временна организация на движението", datePublished: "2026-12-07T11:24:00.000Z", message: "News article",
+  });
+  assert.deepEqual(requests, [repairs, identifier]);
+  assert.ok(page.nextCursor);
+  await assert.rejects(source.discoverItems(page.nextCursor), /Sofia article discovery failed/);
+  await source.close?.();
 });
 
 test("falls back to the news listing and deduplicates locale and guest aliases", async (t) => {

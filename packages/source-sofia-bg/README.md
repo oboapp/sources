@@ -28,7 +28,7 @@ try {
 
 ## Discovery and identity
 
-The package reads the [repairs listing](https://www.sofia.bg/bg/repairs-and-traffic-changes) and the [news feed](https://www.sofia.bg/news/-/asset_publisher/1ZlMReQfODHE/rss). If the RSS request fails or returns a non-feed response, discovery uses the [public news listing](https://www.sofia.bg/bg/news). Each listing follows at most ten pages. An optional `isKnownArticle(url, title)` callback lets the consumer end pagination after a page of known notices. The optional `onWarning(message, detail)` reports use of the fallback and the page limit.
+The package reads the [repairs listing](https://www.sofia.bg/bg/repairs-and-traffic-changes) and the municipality's [news feed](https://www.sofia.bg/bg/web/epsof-rss/rss-news/-/asset_publisher/cjfc/rss). If the RSS request fails or returns a non-feed response, discovery uses the [public news listing](https://www.sofia.bg/bg/news). Each listing follows at most ten pages. An optional `isKnownArticle(url, title)` callback lets the consumer end pagination after a page of known notices. The optional `onWarning(message, detail)` reports use of the fallback and the page limit.
 
 Discovery follows the historical treatment of article URLs. It strips query strings and fragments, retains the original Liferay link path and escaping, and prefers the repairs listing when it sees a URL alias in both sources. The package exports `articleUrlKey` for matching locale and guest aliases in the consumer's historical records. The discovery payload supplies the listing title. Obo uses that title to match older RSS records with different paths.
 
