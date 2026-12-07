@@ -36,6 +36,8 @@ The runtime requires Node.js 20.3 or later and Chromium for Playwright 1.61.1. L
 
 If one discovery source fails, the current page contains the other source's candidates. Following its cursor reports the discovery error so the scheduler can retry. Article failures remain individual item failures. Always close the source when the scan ends.
 
+If the news feed and its listing fallback both fail, the discovery error retains both causes. Listings that return a security challenge or an unexpected layout fail with a diagnostic instead of treating the page as an empty result. Access to the provider is still required for discovery.
+
 ## Tests and releases
 
 Run `pnpm check` from the repository root. [Package tests](https://github.com/oboapp/sources/tree/main/packages/source-sofia-bg/test) · [Release guide](https://github.com/oboapp/sources/blob/main/RELEASING.md)

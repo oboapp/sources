@@ -42,7 +42,11 @@ export function createSource(context: SourceContext, options: SofiaOptions = {})
       });
     } catch (error) {
       await reportWarning(options, "News RSS unavailable, using public listing", error);
-      return discoverListing(await getBrowser(), NEWS_LISTING, options, delay);
+      try {
+        return await discoverListing(await getBrowser(), NEWS_LISTING, options, delay);
+      } catch (listingError) {
+        throw new AggregateError([error, listingError], "Sofia news RSS and listing discovery failed");
+      }
     }
   }
 
